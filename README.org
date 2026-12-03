@@ -1,0 +1,49 @@
+#+TITLE: tlog-mode
+
+Browse MAVLink telemetry logs (=.tlog=) in Emacs. Plain Emacs Lisp, no
+external programs. Message layouts come from the MAVLink XML definitions
+at load time, so custom dialects work.
+
+A tlog is a sequence of records: an 8-byte big-endian microsecond
+timestamp followed by one MAVLink v1 or v2 frame.
+
+* Setup
+
+#+begin_src emacs-lisp
+(add-to-list 'load-path "/path/to/tlog-mode")
+(require 'tlog-mode)
+(setq tlog-mode-dialect "ardupilotmega.xml"
+      tlog-mode-definitions-path '("/path/to/mavlink/message_definitions/v1.0"))
+#+end_src
+
+Run =make= to byte- and native-compile. Uncompiled, indexing a large log
+is several times slower.
+
+* Use
+
+Visiting a =.tlog= file shows a summary: size, duration, damage (bad CRC,
+junk bytes, unknown message ids), sources, events (STATUSTEXT, arming,
+flight mode changes, logger clock changes) and message counts with rates.
+The file is never written.
+
+| Key   | Summary                         | Table                 | Stream                 |
+|-------+---------------------------------+-----------------------+------------------------|
+| =RET= | table of message / stream at event | stream at row      | table at frame         |
+| =p=   | plot fields of message          | plot fields           | plot fields            |
+| =s=   | stream at event                 |                       |                        |
+| =f= =b= |                               |                       | next / previous window |
+| =h=   |                                 |                       | hide message types     |
+| =g=   | reread the file                 | redraw                | redraw                 |
+
+Times are elapsed log time. Steps backwards or forward by more than
+=tlog-mode-clock-jump-seconds= count as logger clock changes: they add no
+elapsed time and appear as =CLOCK= events.
+
+Tables and plots skip frames that fail CRC; the stream shows them marked
+=BAD-CRC=.
+
+* Test
+
+#+begin_src sh
+make test
+#+end_src
