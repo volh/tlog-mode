@@ -1,5 +1,31 @@
 ;;; tlog-mavlink.el --- MAVLink definitions and frame decoding -*- lexical-binding: t; -*-
 
+;; Copyright (C) 2026 Roman Sever
+
+;; Author: Roman Sever
+;; URL: https://github.com/volh/tlog-mode
+;; Version: 0.1.0
+;; Package-Requires: ((emacs "31.1"))
+;; Keywords: data, tools
+
+;; This program is free software; you can redistribute it and/or modify
+;; it under the terms of the GNU General Public License as published by
+;; the Free Software Foundation, either version 3 of the License, or
+;; (at your option) any later version.
+
+;; This program is distributed in the hope that it will be useful,
+;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;; GNU General Public License for more details.
+
+;; You should have received a copy of the GNU General Public License
+;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+;;; Commentary:
+
+;; Load MAVLink XML message definitions and decode the frames of a
+;; telemetry log.  Used by `tlog-mode'.
+
 ;;; Code:
 
 (require 'cl-lib)
@@ -244,25 +270,35 @@ Return (FRAME . END), or nil when no complete frame starts at POS."
 
 (cl-defstruct (tlog-mavlink-index (:constructor tlog-mavlink-index-create)
                                   (:copier nil))
-  frames skipped-bytes)
+  frames skipped-bytes padding-bytes)
 
 (defun tlog-mavlink-index (data dialect)
   "Split tlog DATA, a unibyte string, into frames decoded with DIALECT."
   (let ((pos 0)
         (size (length data))
         (frames nil)
+        (frames-end 0)
         (skipped 0))
     (while (< (+ pos tlog-mavlink--timestamp-bytes) size)
       (if-let* ((parsed (tlog-mavlink--parse-frame
                          data (+ pos tlog-mavlink--timestamp-bytes)
                          (tlog-mavlink--u64-be data pos) dialect)))
           (setq frames (cons (car parsed) frames)
-                pos (cdr parsed))
+                pos (cdr parsed)
+                frames-end pos)
         (setq skipped (1+ skipped)
               pos (1+ pos))))
-    (tlog-mavlink-index-create
-     :frames (vconcat (nreverse frames))
-     :skipped-bytes (+ skipped (max 0 (- size pos))))))
+    (let ((padding (tlog-mavlink--trailing-zeros data frames-end)))
+      (tlog-mavlink-index-create
+       :frames (vconcat (nreverse frames))
+       :skipped-bytes (- (+ skipped (max 0 (- size pos))) padding)
+       :padding-bytes padding))))
+
+(defun tlog-mavlink--trailing-zeros (data start)
+  (let ((end (length data)))
+    (while (and (> end start) (= 0 (aref data (1- end))))
+      (setq end (1- end)))
+    (- (length data) end)))
 
 (defun tlog-mavlink--float (bits exponent-bits mantissa-bits)
   (let* ((exponent-max (1- (ash 1 exponent-bits)))

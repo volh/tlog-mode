@@ -150,6 +150,19 @@
     (should (eq t (tlog-mavlink-frame-crc-ok (aref frames 1))))
     (should (= 3 (tlog-mavlink-index-skipped-bytes index)))))
 
+(ert-deftest tlog-mavlink-index-separates-zero-padding-from-junk ()
+  (let* ((dialect (tlog-mavlink-test--dialect))
+         (record (tlog-mavlink-test--record
+                  1 (tlog-mavlink-test--frame 0 50 tlog-mavlink-test--heartbeat-payload)))
+         (padded (tlog-mavlink-index (concat record (make-string 100 0)) dialect))
+         (damaged (tlog-mavlink-index (concat record (unibyte-string 1 2) (make-string 5 0))
+                                      dialect)))
+    (should (= 1 (length (tlog-mavlink-index-frames padded))))
+    (should (= 0 (tlog-mavlink-index-skipped-bytes padded)))
+    (should (= 100 (tlog-mavlink-index-padding-bytes padded)))
+    (should (= 2 (tlog-mavlink-index-skipped-bytes damaged)))
+    (should (= 5 (tlog-mavlink-index-padding-bytes damaged)))))
+
 (ert-deftest tlog-mavlink-format-value-names-enums-and-bits ()
   (let* ((dialect (tlog-mavlink-test--dialect))
          (fields (tlog-mavlink-message-fields (tlog-mavlink-message dialect 0)))

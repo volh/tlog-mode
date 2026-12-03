@@ -1,6 +1,32 @@
 ;;; tlog-mode.el --- Browse MAVLink telemetry logs -*- lexical-binding: t; -*-
 
+;; Copyright (C) 2026 Roman Sever
+
+;; Author: Roman Sever
+;; URL: https://github.com/volh/tlog-mode
+;; Version: 0.1.0
 ;; Package-Requires: ((emacs "31.1"))
+;; Keywords: data, tools
+
+;; This program is free software; you can redistribute it and/or modify
+;; it under the terms of the GNU General Public License as published by
+;; the Free Software Foundation, either version 3 of the License, or
+;; (at your option) any later version.
+
+;; This program is distributed in the hope that it will be useful,
+;; but WITHOUT ANY WARRANTY; without even the implied warranty of
+;; MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+;; GNU General Public License for more details.
+
+;; You should have received a copy of the GNU General Public License
+;; along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+;;; Commentary:
+
+;; Visiting a MAVLink telemetry log (.tlog) shows a summary of the
+;; flight: damage, sources, events and message rates.  From there,
+;; open per-message tables, a time-window stream of every message, and
+;; SVG plots of message fields.  The log file is never written.
 
 ;;; Code:
 
@@ -11,7 +37,7 @@
   "Browse MAVLink telemetry logs."
   :group 'data)
 
-(defcustom tlog-mode-dialect "common.xml"
+(defcustom tlog-mode-dialect "ardupilotmega.xml"
   "MAVLink XML dialect file, absolute or found in `tlog-mode-definitions-path'."
   :type 'string)
 
@@ -48,7 +74,7 @@
 (defconst tlog-mode--armed-flag 128)
 
 (cl-defstruct (tlog-log (:constructor tlog-log-create) (:copier nil))
-  file data frames elapsed skipped-bytes dialect)
+  file data frames elapsed skipped-bytes padding-bytes dialect)
 
 (defvar-local tlog-mode--log nil)
 (defvar-local tlog-mode--render nil)
@@ -59,7 +85,7 @@
   (if (file-name-absolute-p tlog-mode-dialect)
       tlog-mode-dialect
     (or (tlog-mavlink-find-file tlog-mode-dialect tlog-mode-definitions-path)
-        (user-error "MAVLink dialect %s not found in `tlog-mode-definitions-path'"
+        (user-error "MAVLink dialect %s not found; clone https://github.com/mavlink/mavlink and add its message_definitions/v1.0 to `tlog-mode-definitions-path'"
                     tlog-mode-dialect))))
 
 (defun tlog-mode--dialect ()
@@ -98,6 +124,7 @@
     (tlog-log-create :file file :data data :frames frames
                      :elapsed (tlog-mode--elapsed frames)
                      :skipped-bytes (tlog-mavlink-index-skipped-bytes index)
+                     :padding-bytes (tlog-mavlink-index-padding-bytes index)
                      :dialect dialect)))
 
 (defun tlog-mode--frame-count (log)
@@ -333,6 +360,9 @@
                       (tlog-mode--wall-clock (tlog-mavlink-frame-time-us (aref frames (1- count)))))))
     (insert (format "  %d bad CRC, %d junk bytes" (tlog-stats-bad-crc stats)
                     (tlog-log-skipped-bytes log))
+            (if (= 0 (tlog-log-padding-bytes log))
+                ""
+              (format ", %d bytes of zero padding at the end" (tlog-log-padding-bytes log)))
             (if (= 0 (hash-table-count (tlog-stats-unknown stats)))
                 ""
               (concat ", " (tlog-mode--unknown-summary stats)))
@@ -375,7 +405,7 @@
   (tlog-mode--render-summary))
 
 (defun tlog-mode--refuse-save ()
-  (user-error "tlog-mode shows a decoded view; the log file is never written"))
+  (user-error "This buffer is a decoded view; the log file is never written"))
 
 (defun tlog-mode--current-log ()
   (or tlog-mode--log (user-error "Not in a tlog buffer")))
@@ -744,17 +774,17 @@ The buffer shows a summary; the file itself is never modified.
          (series (mapcar (lambda (cell)
                            (cons (tlog-mode--field-label log msgid (car cell)) (cdr cell)))
                          (seq-filter #'cdr (tlog-mode--series log indices field-names))))
-         (pixel-width (window-body-width nil t))
          (buffer (tlog-mode--buffer log (concat "plot " (tlog-mode--message-name log msgid)))))
     (unless series
       (user-error "No finite values to plot"))
     (with-current-buffer buffer
-      (let ((inhibit-read-only t))
-        (special-mode)
-        (erase-buffer)
-        (svg-insert-image (tlog-mode--plot-svg series pixel-width))
-        (goto-char (point-min))))
-    (pop-to-buffer buffer)))
+      (special-mode))
+    (pop-to-buffer buffer)
+    (let ((pixel-width (- (window-body-width nil t) (* 2 (frame-char-width))))
+          (inhibit-read-only t))
+      (erase-buffer)
+      (insert-image (svg-image (tlog-mode--plot-svg series pixel-width) :scale 1))
+      (insert "\n"))))
 
 (provide 'tlog-mode)
 ;;; tlog-mode.el ends here
